@@ -302,7 +302,6 @@ fn tile_css(scope: &str, p: &theme::Palette, opacity: f64) -> String {
         "{scope} .pv-card {{ background-color: alpha({bg}, {opacity:.2}); border-color: {ghost}; color: {fg}; }}\n\
          {scope} .pv-accent {{ color: {accent}; }}\n\
          {scope} .pv-dim {{ color: {faint}; }}\n\
-         {scope} .pv-rule {{ background-color: {ghost}; }}\n\
          {scope} .pv-tick {{ background-color: {green}; border-color: {green}; }}\n\
          {scope} .pv-swatch-a {{ background-color: {accent}; }}\n\
          {scope} .pv-swatch-g {{ background-color: {green}; }}\n\
@@ -322,11 +321,9 @@ fn pv_label(text: &str, classes: &[&str]) -> gtk::Label {
 fn pv_head(title: &str, right: &str) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     b.append(&pv_label(title, &["pv-accent", "pv-bold"]));
-    let r = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    r.add_css_class("pv-rule");
-    r.set_hexpand(true);
-    r.set_valign(gtk::Align::Center);
-    b.append(&r);
+    let gap = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    gap.set_hexpand(true);
+    b.append(&gap);
     if !right.is_empty() {
         b.append(&pv_label(right, &["pv-dim"]));
     }
@@ -343,7 +340,7 @@ fn clock_card(big: bool) -> gtk::Box {
     let now = chrono::Local::now();
     card.append(&pv_head(&now.format("%A").to_string(), &now.format("w%V").to_string()));
     card.append(&pv_label(&now.format("%H:%M").to_string(), &[if big { "pv-time-big" } else { "pv-time" }]));
-    card.append(&pv_label(&now.format("%-d %B").to_string(), &["pv-dim"]));
+    card.append(&pv_label(&now.format("%-d %b · day %-j").to_string(), &["pv-dim"]));
     card
 }
 
@@ -352,7 +349,7 @@ fn list_card() -> gtk::Box {
     card.add_css_class("pv-card");
     card.add_css_class("pv-big");
     card.append(&pv_head("Reminders", "3"));
-    for (i, text) in ["Call the landlord", "Pick up the parcel", "Gym, push day"].iter().enumerate() {
+    for (i, (text, due)) in [("Call the landlord", "18:00"), ("Pick up the parcel", "done"), ("Gym, push day", "Tue")].iter().enumerate() {
         let r = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let tick = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         tick.add_css_class("pv-tickbox");
@@ -361,7 +358,10 @@ fn list_card() -> gtk::Box {
         }
         tick.set_valign(gtk::Align::Center);
         r.append(&tick);
-        r.append(&pv_label(text, if i == 1 { &["pv-dim"] } else { &[] }));
+        let t = pv_label(text, if i == 1 { &["pv-dim"] } else { &[] });
+        t.set_hexpand(true);
+        r.append(&t);
+        r.append(&pv_label(due, &[if i == 0 { "pv-accent" } else { "pv-dim" }]));
         card.append(&r);
     }
     card
@@ -523,7 +523,7 @@ fn look_page(store: &Rc<Store>, cfg: &Config) -> gtk::Widget {
 const ABOUT: &[(&str, &str)] = &[
     ("clock", "Time and date"),
     ("weather", "Now, the next hours and the week, from Open-Meteo"),
-    ("calendar", "A month with your events (Calendars page)"),
+    ("calendar", "Your week as a timeline, or the month (Calendars page)"),
     ("agenda", "The same events as a list"),
     ("reminders", "Apple Reminders: tick off, add new ones (needs pyicloud)"),
     ("findmy", "Battery and last seen of your Apple devices (needs pyicloud)"),
@@ -539,7 +539,11 @@ fn widgets_page(store: &Rc<Store>, cfg: &Config) -> gtk::Widget {
     let on = Rc::new(RefCell::new(cfg.widgets.clone()));
     for (name, _) in crate::widgets::REGISTRY {
         let about = ABOUT.iter().find(|(n, _)| n == name).map_or("", |(_, a)| a);
-        let title = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
+        let title = match *name {
+            "findmy" => "Find My".to_string(),
+            "media" => "Now playing".to_string(),
+            _ => format!("{}{}", name[..1].to_uppercase(), &name[1..]),
+        };
         let (store, on2, name2) = (store.clone(), on.clone(), name.to_string());
         let s = switch(on.borrow().contains(&name.to_string()), move |active| {
             let mut list = on2.borrow_mut();

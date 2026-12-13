@@ -100,7 +100,7 @@ window.hw-settings colorswatch, window.hw-settings button.color { padding: 4px; 
 .pv-card {
   background-color: @card;
   border: 1px solid @ghost;
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 12px 14px;
   color: @fg;
   box-shadow: 0 10px 28px alpha(black, 0.35);
@@ -109,10 +109,9 @@ window.hw-settings colorswatch, window.hw-settings button.color { padding: 4px; 
 .pv-accent { color: @accent; }
 .pv-bold { font-weight: bold; }
 .pv-dim { color: @faint; }
-.pv-rule { min-height: 1px; background-color: @ghost; }
 .pv-time { font-size: 22px; font-weight: 300; }
 .pv-time-big { font-size: 38px; font-weight: 300; }
-.pv-tickbox { min-width: 11px; min-height: 11px; border-radius: 3px; border: 1px solid @faint; }
+.pv-tickbox { min-width: 11px; min-height: 11px; border-radius: 99px; border: 1.5px solid @faint; }
 .pv-tickbox.pv-tick { background-color: @green; border-color: @green; }
 .pv-swatch { min-width: 10px; min-height: 10px; border-radius: 3px; }
 

@@ -63,7 +63,8 @@ pub fn watch(cfg: Cfg, tx: async_channel::Sender<State>) -> async_channel::Sende
         loop {
             let cmd = match next.take() {
                 Some(c) => c,
-                None => match recv_timeout(&cmd_rx, Duration::from_secs(cfg.refresh.max(1) * 60)) {
+                // a locked keyring gets unlocked soon after login: look again shortly
+                None => match recv_timeout(&cmd_rx, if state.error.as_deref() == Some(LOCKED) { Duration::from_secs(20) } else { Duration::from_secs(cfg.refresh.max(1) * 60) }) {
                     Ok(Some(c)) => c,
                     Ok(None) => Cmd::Refresh,
                     Err(()) => return,
@@ -165,12 +166,29 @@ fn lists(cfg: &Cfg) -> Result<Vec<(String, String)>, String> {
     Ok(lists.into_iter().map(|l| (l.id, l.title)).collect())
 }
 
-/// One pyicloud call with JSON output and a hard timeout: when the keyring is locked, pyicloud
-/// waits for an unlock forever.
+const LOCKED: &str = "Keyring locked, unlock it to load";
+
+/// Whether the default Secret Service keyring is locked. pyicloud keeps the Apple password there
+/// and, finding it locked, pops an unlock dialog and waits. False when there's no Secret Service.
+fn keyring_locked() -> bool {
+    Command::new("busctl")
+        .args(["--user", "--timeout=3", "get-property", "org.freedesktop.secrets", "/org/freedesktop/secrets/aliases/default"])
+        .args(["org.freedesktop.Secret.Collection", "Locked"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "b true")
+}
+
+/// One pyicloud call with JSON output and a hard timeout. Skipped while the keyring is locked,
+/// so no unlock dialogs pile up behind the widget.
 fn run(cfg: &Cfg, args: &[&str]) -> Result<String, String> {
     let bin = config::expand(&cfg.icloud);
     if !bin.exists() {
         return Err("pyicloud not installed, see the setup guide".into());
+    }
+    if keyring_locked() {
+        return Err(LOCKED.into());
     }
     let session = config::expand(&cfg.session_dir);
     let _ = std::fs::create_dir_all(session.join("pyicloud"));
@@ -185,7 +203,7 @@ fn run(cfg: &Cfg, args: &[&str]) -> Result<String, String> {
         .stderr(std::fs::File::create(&err_path).map_err(|e| e.to_string())?)
         .spawn()
         .map_err(|e| e.to_string())?;
-    let end = Instant::now() + Duration::from_secs(60);
+    let end = Instant::now() + Duration::from_secs(30);
     let status = loop {
         if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
             break s;

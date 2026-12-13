@@ -198,16 +198,14 @@ pub fn card(class: &str, size: Size) -> gtk::Box {
     b
 }
 
-/// The line a heading runs into, like zunder's "Windows ─────".
-pub fn rule() -> gtk::Box {
-    let r = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    r.add_css_class("rule");
-    r.set_hexpand(true);
-    r.set_valign(gtk::Align::Center);
-    r
+/// An empty box that takes the free room in a row, pushing what follows to the end.
+pub fn spacer() -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    b.set_hexpand(true);
+    b
 }
 
-/// A heading row: the title in the accent color, a rule, and `right` in a faint color.
+/// A heading row: the title in the accent color, then `right` in a faint color at the end.
 pub fn head(title: &gtk::Label, right: Option<&gtk::Label>) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     b.add_css_class("head");
@@ -215,15 +213,102 @@ pub fn head(title: &gtk::Label, right: Option<&gtk::Label>) -> gtk::Box {
     title.set_hexpand(false);
     title.set_max_width_chars(-1);
     b.append(title);
-    b.append(&rule());
+    b.append(&spacer());
     if let Some(r) = right {
         r.add_css_class("head-right");
-        r.set_hexpand(false);
-        r.set_max_width_chars(-1);
-        r.set_ellipsize(gtk4::pango::EllipsizeMode::None);
+        fixed(r);
         b.append(r);
     }
     b
+}
+
+/// A label that always shows its whole text.
+pub fn fixed(l: &gtk::Label) {
+    l.set_hexpand(false);
+    l.set_max_width_chars(-1);
+    l.set_ellipsize(gtk4::pango::EllipsizeMode::None);
+}
+
+/// "Next ........ 16:00 Ship v0.3": a faint key and a value at the end. Returns the row and the
+/// value label.
+pub fn kv(key: &str) -> (gtk::Box, gtk::Label) {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    row.add_css_class("kv");
+    let k = label(key, "kv-key");
+    fixed(&k);
+    let v = label("", "kv-value");
+    v.set_hexpand(true);
+    v.set_xalign(1.0);
+    row.append(&k);
+    row.append(&v);
+    (row, v)
+}
+
+/// A small group heading inside a card: "Today", "This week".
+pub fn group(text: &str) -> gtk::Label {
+    label(text, "group")
+}
+
+/// A small tinted tag next to a heading: "1 due today".
+pub fn chip(text: &str) -> gtk::Label {
+    let l = label(text, "chip");
+    fixed(&l);
+    l.set_valign(gtk::Align::Center);
+    l
+}
+
+/// A row of bars, one per value (None = no data), the last one in `color` (None: the text
+/// color, so it suits any theme), the rest muted. Values are fractions of the tallest bar.
+pub fn bars(values: Rc<std::cell::RefCell<Vec<Option<f64>>>>, color: Option<(f64, f64, f64)>, height: i32) -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::new();
+    area.set_content_height(height);
+    area.set_hexpand(true);
+    area.add_css_class("bars");
+    area.set_draw_func(move |a, cr, w, h| {
+        let v = values.borrow();
+        if v.is_empty() {
+            return;
+        }
+        let (w, h) = (w as f64, h as f64);
+        let gap = 4.0;
+        let n = v.len() as f64;
+        let bw = ((w - gap * (n - 1.0)) / n).max(2.0);
+        let fg = a.color();
+        for (i, val) in v.iter().enumerate() {
+            let x = i as f64 * (bw + gap);
+            let last = i + 1 == v.len();
+            let bh = match val {
+                Some(f) => (f.clamp(0.0, 1.0) * h).max(3.0),
+                None => 3.0,
+            };
+            if last && val.is_some() {
+                let (r, g, b) = color.unwrap_or((fg.red() as f64, fg.green() as f64, fg.blue() as f64));
+                cr.set_source_rgb(r, g, b);
+            } else {
+                let alpha = if val.is_some() { 0.18 } else { 0.08 };
+                cr.set_source_rgba(fg.red() as f64, fg.green() as f64, fg.blue() as f64, alpha);
+            }
+            rounded(cr, x, h - bh, bw, bh, 2.0_f64.min(bw / 2.0));
+            let _ = cr.fill();
+        }
+    });
+    area
+}
+
+fn rounded(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    use std::f64::consts::{FRAC_PI_2, PI};
+    cr.new_sub_path();
+    cr.arc(x + w - r, y + r, r, -FRAC_PI_2, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, FRAC_PI_2);
+    cr.arc(x + r, y + h - r, r, FRAC_PI_2, PI);
+    cr.arc(x + r, y + r, r, PI, 3.0 * FRAC_PI_2);
+    cr.close_path();
+}
+
+/// The accent color as cairo wants it, read from a widget that carries the `accent` class.
+pub fn accent_of(w: &impl IsA<gtk::Widget>) -> (f64, f64, f64) {
+    let c = w.as_ref().color();
+    (c.red() as f64, c.green() as f64, c.blue() as f64)
 }
 
 pub fn label(text: &str, class: &str) -> gtk::Label {

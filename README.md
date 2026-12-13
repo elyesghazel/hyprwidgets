@@ -12,16 +12,16 @@
   <img src="assets/screenshot.png" width="620" alt="Clock, weather, calendar, reminders and Pulse widgets">
 </p>
 
-- **Clock**: time, date and week number
-- **Weather**: current conditions, high and low from Open-Meteo (no API key)
-- **Calendar**: a month you can page through, with a dot on every day that has something. Click a day to see its events, double-click it (or the month name) to open your calendar. Medium shows what's next, Small today's date and the next event. Reads any iCal feed (Google, iCloud, Outlook, Proton, Fastmail), recurring events included. (`agenda` is the same widget, starting at Medium.)
-- **Reminders**: Apple Reminders. Tick them off, or add new ones right on the desktop.
+- **Clock**: time, date and week number, plus your next event and the sunset
+- **Weather**: current conditions, high and low and the next twelve hours as a curve with when the rain starts, from Open-Meteo (no API key)
+- **Calendar**: this week as a strip, the day you pick and the next one as a timeline ("free until 16:00", "in 1h 6m"). One button flips to a month you can page through. Double-click a day to open your calendar. Medium shows what's next, Small today's date and the next event. Reads any iCal feed (Google, iCloud, Outlook, Proton, Fastmail), recurring events included. (`agenda` is the same widget, starting at Medium.)
+- **Reminders**: Apple Reminders, grouped into overdue, today, this week and later. Tick them off, or add new ones right on the desktop.
 - **Now playing**: any MPRIS player (Spotify, Firefox, Chrome, mpv), with art, progress and controls
-- **Pulse**: recovery, sleep and strain rings from a [Pulse](https://github.com/adityaongit/pulse) health dashboard, or anything that prints the same JSON
+- **Pulse**: recovery, sleep and strain with the last seven days as bars, from a [Pulse](https://github.com/adityaongit/pulse) health dashboard, or anything that prints the same JSON
 
 Each monitor gets its own set. They fade out as soon as a window opens on that workspace and fade back in when it's empty again, so they never get in the way.
 
-**A grid, like iPad widgets.** The desktop is a grid of cells and every widget comes in fixed sizes: Mini (1×1), Small (2×2), Medium (4×2) and Large (4×4). Any 4×4 area holds one Large widget, two Medium or four Small ones. Each size has its own layout: the weather adds an hourly forecast at Medium and five days at Large, Pulse goes from one ring to three rings and the numbers behind them.
+**A grid, like iPad widgets.** The desktop is a grid of cells and every widget comes in fixed sizes: Mini (1×1), Small (2×2), Medium (4×2) and Large (4×4). Any 4×4 area holds one Large widget, two Medium or four Small ones. Each size has its own layout: the weather adds an hourly forecast at Medium and five days at Large, Pulse goes from one ring to three scores with their week and the numbers behind them.
 
 - **Move** a card by dragging it. It follows the pointer and lands on the nearest free cells (a dashed outline shows where).
 - **Resize** it by dragging its bottom-right corner, or right-click it and pick a size. It steps between the sizes that widget has.
@@ -91,7 +91,7 @@ Every key is optional and explained in [`config.example.toml`](config.example.to
 ```toml
 widgets = ["clock", "weather", "calendar", "reminders", "media"]
 position = "top-left"     # the corner new widgets fill from; drag cards to move them
-theme = "zunder"          # or graphite, catppuccin-mocha, tokyo-night, nord, ...
+theme = "zunder"          # or ember, graphite, catppuccin-mocha, tokyo-night, nord, ...
 opacity = 0.9             # lower lets more wallpaper through
 show = "empty"            # "always" keeps them up behind your windows
 
@@ -206,10 +206,11 @@ The Pulse card runs a command every 15 minutes and reads one line of JSON from i
  "sleep_min": 454, "sleep_perf": 82, "debt_min": 45,
  "strain": 6.7, "strain_low": 8, "strain_high": 12, "energy": 64,
  "help": {"label": "HEART_RATE_VARIABILITY", "points": 12},
- "drag": {"label": "SLEEP_QUALITY", "points": -3}}
+ "drag": {"label": "SLEEP_QUALITY", "points": -3},
+ "history": [{"day": "2026-12-07", "recovery": 64, "sleep_min": 410, "strain": 9.1}, ...]}
 ```
 
-Recovery and sleep performance are 0-100, strain is 0-21. If Pulse runs on a server, a script there can read its `daily_scores` table and print this, and the command is just `ssh`:
+Recovery and sleep performance are 0-100, strain is 0-21. `history` is the last days, oldest first and today last, drawn as bars under each score. If Pulse runs on a server, a script there can read its `daily_scores` table and print this, and the command is just `ssh`:
 
 ```toml
 widgets = ["clock", "weather", "calendar", "pulse"]
@@ -221,7 +222,7 @@ open = "https://pulse.example.com"
 
 ## Styling
 
-hyprwidgets looks like [zunder](https://github.com/elyesghazel/zunder): flat panels with a hairline border, JetBrains Mono, and headings that run into a rule. It uses zunder's palettes (graphite, catppuccin-mocha and -latte, rose-pine and -dawn, gruvbox-dark, tokyo-night, nord, everforest-dark, dracula, kanagawa, one-dark). `theme = "zunder"`, the default, follows whatever zunder is set to, including its accent and your own themes in `~/.config/zunder/themes`, and switches along with it.
+hyprwidgets looks like [zunder](https://github.com/elyesghazel/zunder): flat panels with a hairline border, JetBrains Mono, an accent heading on every card and small faint group labels. It uses zunder's palettes (ember, graphite, catppuccin-mocha and -latte, rose-pine and -dawn, gruvbox-dark, tokyo-night, nord, everforest-dark, dracula, kanagawa, one-dark). `theme = "zunder"`, the default, follows whatever zunder is set to, including its accent and your own themes in `~/.config/zunder/themes`, and switches along with it.
 
 For anything else, put CSS in `~/.config/hyprwidgets/style.css`. It loads on top of the [built-in stylesheet](src/style.css) and can use the palette names `@bg @fg @muted @faint @ghost @accent @green @sel @hover` and `@card` (the background at your opacity):
 

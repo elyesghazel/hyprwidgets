@@ -1,6 +1,7 @@
-//! The calendar in three sizes. Large: a month you can page through, days with events get dots,
-//! clicking a day lists its events underneath, double-clicking it (or the month name) opens your
-//! calendar. Medium: what's next, grouped by day. Small: today's date and the next event.
+//! The calendar in three sizes. Large: the week as a strip, the selected day and the next one as
+//! a timeline ("free until 16:00", "in 1h 6m"); one button flips to a month you can page through.
+//! Double-clicking a day opens your calendar. Medium: what's next, grouped by day. Small: today's
+//! date and the next event.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -41,7 +42,7 @@ impl Widget for Calendar {
     }
     fn build(&self, ctx: &Ctx, size: Size) -> gtk::Widget {
         match size {
-            Size::Large => month(ctx, &self.data),
+            Size::Large => large(ctx, &self.data),
             Size::Medium => agenda(ctx, &self.data),
             _ => today(ctx, &self.data),
         }
@@ -68,7 +69,7 @@ struct View {
     today: Cell<NaiveDate>,
 }
 
-fn month(ctx: &Ctx, data: &Shared<Agenda>) -> gtk::Widget {
+fn month(ctx: &Ctx, data: &Shared<Agenda>, to_week: Rc<dyn Fn()>) -> gtk::Widget {
     let c = card("calendar", Size::Large);
     let today = Local::now().date_naive();
     let view = Rc::new(View { month: Cell::new(today.with_day(1).unwrap()), selected: Cell::new(today), today: Cell::new(today) });
@@ -89,7 +90,7 @@ fn month(ctx: &Ctx, data: &Shared<Agenda>) -> gtk::Widget {
     title.append(&year);
     title.set_tooltip_text(Some("Open calendar"));
     header.append(&title);
-    let r = super::rule();
+    let r = super::spacer();
     r.set_margin_end(6);
     header.append(&r);
     let nav = |icon: &str, tip: &str| {
@@ -103,6 +104,9 @@ fn month(ctx: &Ctx, data: &Shared<Agenda>) -> gtk::Widget {
     let home = nav("media-record-symbolic", "Today");
     home.add_css_class("cal-home");
     let next = nav("go-next-symbolic", "Next month");
+    let week_btn = nav("view-list-symbolic", "This week");
+    week_btn.add_css_class("cal-mode");
+    week_btn.connect_clicked(move |_| to_week());
     c.append(&header);
 
     let grid = gtk::Grid::new();
@@ -162,7 +166,7 @@ fn month(ctx: &Ctx, data: &Shared<Agenda>) -> gtk::Widget {
                 if sel == today
                     && let Some(e) = agenda.events.iter().find(|e| e.upcoming(&now) && e.start.date_naive() > today)
                 {
-                    let row = event_row(e, twelve, &now);
+                    let row = slot(e, twelve, &now, false);
                     let (cfg, d) = (cfg.clone(), e.start.date_naive());
                     on_click(&row, move || open(&cfg, d));
                     list.append(&row);
@@ -170,7 +174,7 @@ fn month(ctx: &Ctx, data: &Shared<Agenda>) -> gtk::Widget {
             }
             let shown = if events.len() > room { room - 1 } else { room };
             for e in events.iter().take(shown) {
-                let row = event_row(e, twelve, &now);
+                let row = slot(e, twelve, &now, sel == today);
                 let (cfg, d) = (cfg.clone(), sel);
                 on_click(&row, move || open(&cfg, d));
                 list.append(&row);
@@ -265,6 +269,295 @@ fn month(ctx: &Ctx, data: &Shared<Agenda>) -> gtk::Widget {
                 }
                 if view.month.get() == view.today.get().with_day(1).unwrap() {
                     view.month.set(today.with_day(1).unwrap());
+                }
+                view.today.set(today);
+            }
+            render();
+        });
+    }
+    c.upcast()
+}
+
+/// Large: the week view, with the month one button away.
+fn large(ctx: &Ctx, data: &Shared<Agenda>) -> gtk::Widget {
+    let stack = gtk::Stack::new();
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(140);
+    let flip = |to: &'static str| -> Rc<dyn Fn()> {
+        let stack = stack.downgrade();
+        Rc::new(move || {
+            if let Some(s) = stack.upgrade() {
+                s.set_visible_child_name(to);
+            }
+        })
+    };
+    stack.add_named(&week(ctx, data, flip("month")), Some("week"));
+    stack.add_named(&month(ctx, data, flip("week")), Some("month"));
+    stack.set_visible_child_name("week");
+    stack.upcast()
+}
+
+struct Week {
+    /// The Monday on show.
+    start: Cell<NaiveDate>,
+    selected: Cell<NaiveDate>,
+    today: Cell<NaiveDate>,
+}
+
+fn monday(d: NaiveDate) -> NaiveDate {
+    d - chrono::Duration::days(d.weekday().num_days_from_monday() as i64)
+}
+
+/// "1h 6m", "25m".
+fn until(mins: i64) -> String {
+    match (mins / 60, mins % 60) {
+        (0, m) => format!("{m}m"),
+        (h, 0) => format!("{h}h"),
+        (h, m) => format!("{h}h {m}m"),
+    }
+}
+
+/// One line of the timeline: time, the calendar's color, the title, and a note at the end
+/// ("done", "now", "in 1h 6m", "all day").
+pub fn slot(e: &Event, twelve: bool, now: &chrono::DateTime<Local>, live: bool) -> gtk::Box {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    row.add_css_class("slot");
+    row.set_tooltip_text(Some(&if e.location.is_empty() { e.calendar.clone() } else { format!("{} · {}", e.calendar, e.location) }));
+    let tm = label(&if e.all_day { String::new() } else { time(&e.start, twelve) }, "slot-time");
+    tm.set_size_request(if twelve { 64 } else { 42 }, -1);
+    super::fixed(&tm);
+    let bar = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    bar.add_css_class("cal-bar");
+    bar.set_size_request(3, -1);
+    tint(&bar, &format!("background-color: {};", e.color));
+    let title = label(&e.title, "slot-title");
+    title.set_hexpand(true);
+    let (note, class) = if e.all_day {
+        ("all day".to_string(), "dim")
+    } else if live && e.end <= *now {
+        row.add_css_class("past");
+        ("done".to_string(), "dim")
+    } else if live && e.start <= *now {
+        ("now".to_string(), "accent")
+    } else if live && (e.start - *now).num_minutes() < 180 {
+        (format!("in {}", until((e.start - *now).num_minutes().max(1))), "accent")
+    } else {
+        (String::new(), "dim")
+    };
+    let n = label(&note, &format!("slot-note {class}"));
+    super::fixed(&n);
+    row.append(&tm);
+    row.append(&bar);
+    row.append(&title);
+    row.append(&n);
+    row
+}
+
+/// "3 events, free until 16:00" for today, "2 events" for other days.
+fn day_summary(events: &[&Event], day: NaiveDate, now: &chrono::DateTime<Local>, twelve: bool) -> String {
+    let n = match events.len() {
+        0 => "nothing planned".to_string(),
+        1 => "1 event".to_string(),
+        n => format!("{n} events"),
+    };
+    if day != now.date_naive() {
+        return n;
+    }
+    let busy = events.iter().any(|e| !e.all_day && e.start <= *now && e.end > *now);
+    match events.iter().filter(|e| !e.all_day && e.start > *now).map(|e| e.start).min() {
+        _ if busy => n,
+        Some(next) if (next - *now).num_minutes() >= 30 => format!("{n}, free until {}", time(&next, twelve)),
+        None if !events.is_empty() => format!("{n}, free from now"),
+        _ => n,
+    }
+}
+
+fn week(ctx: &Ctx, data: &Shared<Agenda>, to_month: Rc<dyn Fn()>) -> gtk::Widget {
+    let c = card("calendar", Size::Large);
+    let today = Local::now().date_naive();
+    let view = Rc::new(Week { start: Cell::new(monday(today)), selected: Cell::new(today), today: Cell::new(today) });
+    let cfg = ctx.cfg.calendar.clone();
+    let twelve = ctx.cfg.clock.twelve_hour;
+
+    let title = label("", "");
+    let header = super::head(&title, None);
+    header.add_css_class("cal-header");
+    title.set_tooltip_text(Some("Back to today"));
+    let nav = |icon: &str, tip: &str| {
+        let b = gtk::Button::from_icon_name(icon);
+        b.add_css_class("cal-nav");
+        b.set_tooltip_text(Some(tip));
+        header.append(&b);
+        b
+    };
+    let prev = nav("go-previous-symbolic", "Previous week");
+    let next = nav("go-next-symbolic", "Next week");
+    let month_btn = nav("x-office-calendar-symbolic", "Month");
+    month_btn.add_css_class("cal-mode");
+    month_btn.connect_clicked(move |_| to_month());
+    c.append(&header);
+
+    let strip = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    strip.set_homogeneous(true);
+    strip.add_css_class("week-strip");
+    c.append(&strip);
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    list.add_css_class("week-list");
+    list.set_vexpand(true);
+    c.append(&list);
+
+    let me: Rc<std::cell::RefCell<Option<Rc<dyn Fn()>>>> = Rc::default();
+    let render: Rc<dyn Fn()> = {
+        let (view, data, strip, list, cfg, title, me) = (view.clone(), data.clone(), strip.clone(), list.clone(), cfg.clone(), title.clone(), me.clone());
+        Rc::new(move || {
+            let agenda = data.get().unwrap_or_default();
+            let now = Local::now();
+            let start = view.start.get();
+            let this = monday(view.today.get());
+            title.set_text(&match (start - this).num_days() {
+                0 => "This week".to_string(),
+                7 => "Next week".to_string(),
+                -7 => "Last week".to_string(),
+                _ => format!("{} – {}", start.format("%-d %b"), (start + chrono::Duration::days(6)).format("%-d %b")),
+            });
+
+            clear(&strip);
+            for i in 0..7 {
+                let d = start + chrono::Duration::days(i);
+                let cell = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                cell.add_css_class("week-day");
+                let wd = label(&d.format("%a").to_string()[..2], "week-name");
+                wd.set_xalign(0.5);
+                let num = label(&d.day().to_string(), "week-num");
+                num.set_xalign(0.5);
+                let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                dot.add_css_class("week-dot");
+                dot.set_halign(gtk::Align::Center);
+                dot.set_opacity(if agenda.events.iter().any(|e| e.on(d)) { 1.0 } else { 0.0 });
+                cell.append(&wd);
+                cell.append(&num);
+                cell.append(&dot);
+                if d == view.today.get() {
+                    cell.add_css_class("today");
+                }
+                if d == view.selected.get() {
+                    cell.add_css_class("selected");
+                }
+                if d.weekday().num_days_from_monday() >= 5 {
+                    cell.add_css_class("weekend");
+                }
+                let click = gtk::GestureClick::new();
+                let (view, cfg, me) = (view.clone(), cfg.clone(), me.clone());
+                click.connect_released(move |g, n, _, _| {
+                    g.set_state(gtk::EventSequenceState::Claimed);
+                    if n >= 2 {
+                        open(&cfg, d);
+                        return;
+                    }
+                    view.selected.set(d);
+                    // not from inside this cell's own handler: it is about to be replaced
+                    if let Some(r) = me.borrow().clone() {
+                        gtk4::glib::idle_add_local_once(move || r());
+                    }
+                });
+                cell.add_controller(click);
+                cell.set_cursor_from_name(Some("pointer"));
+                strip.append(&cell);
+            }
+
+            // the selected day, then the one after it while there's room
+            clear(&list);
+            if agenda.events.is_empty()
+                && let Some(e) = &agenda.error
+            {
+                list.append(&label(e, "small red group"));
+                return;
+            }
+            let mut room: i32 = 7;
+            let sel = view.selected.get();
+            for (n, day) in [sel, sel + chrono::Duration::days(1)].into_iter().enumerate() {
+                if room < 2 {
+                    break;
+                }
+                let mut events: Vec<&Event> = agenda.events.iter().filter(|e| e.on(day)).collect();
+                let name = match (day - view.today.get()).num_days() {
+                    0 => "Today".to_string(),
+                    1 => "Tomorrow".to_string(),
+                    -1 => "Yesterday".to_string(),
+                    _ => day.format("%A %-d").to_string(),
+                };
+                let heading = super::group(&format!("{name} · {}", day_summary(&events, day, &now, twelve)));
+                if n > 0 {
+                    heading.add_css_class("gap");
+                }
+                list.append(&heading);
+                room -= 1;
+                // short on room: what's over goes first
+                let live = day == view.today.get();
+                while events.len() as i32 > room && live && events.first().is_some_and(|e| !e.all_day && e.end <= now) {
+                    events.remove(0);
+                }
+                let fits = (room as usize).min(events.len());
+                let shown = if fits < events.len() { fits.saturating_sub(1) } else { fits };
+                for e in events.iter().take(shown) {
+                    let row = slot(e, twelve, &now, live);
+                    let cfg = cfg.clone();
+                    on_click(&row, move || open(&cfg, day));
+                    list.append(&row);
+                    room -= 1;
+                }
+                if shown < events.len() {
+                    list.append(&label(&format!("{} more", events.len() - shown), "small dim more"));
+                    room -= 1;
+                }
+            }
+        })
+    };
+    *me.borrow_mut() = Some(render.clone());
+
+    {
+        let (view, render) = (view.clone(), render.clone());
+        prev.connect_clicked(move |_| {
+            view.start.set(view.start.get() - chrono::Duration::days(7));
+            view.selected.set(view.start.get());
+            render();
+        });
+    }
+    {
+        let (view, render) = (view.clone(), render.clone());
+        next.connect_clicked(move |_| {
+            view.start.set(view.start.get() + chrono::Duration::days(7));
+            view.selected.set(view.start.get());
+            render();
+        });
+    }
+    {
+        let (view, render) = (view.clone(), render.clone());
+        on_click(&title, move || {
+            view.start.set(monday(view.today.get()));
+            view.selected.set(view.today.get());
+            render();
+        });
+    }
+    {
+        let render = render.clone();
+        data.bind(&c, move |_, _| render());
+    }
+    // roll over at midnight, keep "in 20m" current once a minute
+    {
+        let last_min = Cell::new(u32::MAX);
+        ctx.now.bind(&c, move |_, now| {
+            let m = now.time().format("%H%M").to_string().parse().unwrap_or(0);
+            if m == last_min.replace(m) {
+                return;
+            }
+            let today = now.date_naive();
+            if today != view.today.get() {
+                if view.selected.get() == view.today.get() {
+                    view.selected.set(today);
+                }
+                if view.start.get() == monday(view.today.get()) {
+                    view.start.set(monday(today));
                 }
                 view.today.set(today);
             }
@@ -402,7 +695,7 @@ fn agenda(hub: &Ctx, data: &Shared<Agenda>) -> gtk::Widget {
     today.append(&summary);
     row.append(&today);
 
-    let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
     list.set_hexpand(true);
     list.add_css_class("cal-list");
     row.append(&list);
@@ -420,8 +713,8 @@ fn agenda(hub: &Ctx, data: &Shared<Agenda>) -> gtk::Widget {
     });
 
     let twelve = hub.cfg.clock.twelve_hour;
-    // two days' headings and two events fill a medium card
-    let max = hub.cfg.calendar.max_events.min(2);
+    // two days' headings and three one-line events fill a medium card
+    let max = hub.cfg.calendar.max_events.min(3);
     data.bind(&c, move |_, agenda| {
         clear(&list);
         let now = Local::now();
@@ -449,49 +742,20 @@ fn agenda(hub: &Ctx, data: &Shared<Agenda>) -> gtk::Widget {
                     1 => "Tomorrow".to_string(),
                     _ => e.start.format("%A %-d").to_string(),
                 };
-                let h = label(&heading, "cal-heading dim");
+                let h = super::group(&heading);
                 if last_day.is_some() {
                     h.add_css_class("gap");
                 }
                 list.append(&h);
                 last_day = Some(d);
             }
-            let item = event_row(e, twelve, &now);
+            let item = slot(e, twelve, &now, true);
             let open_day = open_day.clone();
             super::on_click(&item, move || open_day(d));
             list.append(&item);
         }
     });
     c.upcast()
-}
-
-pub fn event_row(e: &Event, twelve: bool, now: &chrono::DateTime<Local>) -> gtk::Box {
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    row.add_css_class("cal-event");
-    row.set_tooltip_text(Some(&e.calendar));
-    let bar = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    bar.add_css_class("cal-bar");
-    bar.set_size_request(3, -1);
-    let provider = gtk::CssProvider::new();
-    provider.load_from_string(&format!("box {{ background: {}; }}", e.color));
-    #[allow(deprecated)]
-    bar.style_context().add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-    row.append(&bar);
-
-    let text = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    text.set_hexpand(true);
-    text.append(&label(&e.title, "cal-title"));
-    let when = if e.all_day {
-        "All day".to_string()
-    } else if e.start <= *now {
-        format!("Now · until {}", time(&e.end, twelve))
-    } else {
-        format!("{} – {}", time(&e.start, twelve), time(&e.end, twelve))
-    };
-    let sub = if e.location.is_empty() { when } else { format!("{when} · {}", e.location) };
-    text.append(&label(&sub, "small dim"));
-    row.append(&text);
-    row
 }
 
 /// Small: the date, big, and what's next today.

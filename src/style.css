@@ -1,5 +1,5 @@
 /* hyprwidgets: zunder's look on the desktop. Flat panels, a hairline border, one monospace font,
-   headings that run into a rule. Colors are zunder's palette names, set by theme.rs:
+   an accent heading per card and small faint group labels. Colors are zunder's palette names, set by theme.rs:
    bg fg muted faint ghost accent green sel hover, and card (bg at the configured opacity).
    Override anything in ~/.config/hyprwidgets/style.css. */
 
@@ -22,21 +22,20 @@ window.hyprwidgets {
 .card {
   background-color: @card;
   background-image: none;
-  border: 1px solid @ghost;
-  border-radius: 10px;
+  border: 1px solid alpha(@fg, 0.07);
+  border-radius: 12px;
   padding: 14px 16px;
-  box-shadow: 0 12px 32px alpha(black, 0.35);
+  box-shadow: 0 10px 28px alpha(black, 0.28);
   color: @fg;
 }
 .card.mini { padding: 8px; }
 
-/* "Title ──────── right", like zunder's section headings */
-.head { margin-bottom: 8px; }
-.head-title { color: @accent; font-weight: bold; }
+/* "Title          right" */
+.head { margin-bottom: 8px; min-height: 22px; }
+.head-title { color: @accent; font-weight: 600; }
 .head-right { color: @faint; }
-.rule { min-height: 1px; background-color: @ghost; margin: 0 2px; }
 
-.eyebrow, .card-title { color: @accent; font-weight: bold; }
+.eyebrow, .card-title { color: @accent; font-weight: 600; }
 .small { font-size: 9.5pt; }
 .tiny  { font-size: 8.5pt; }
 .dim   { color: @faint; }
@@ -46,8 +45,24 @@ window.hyprwidgets {
 .orange { color: #fab387; }
 .good   { color: @green; }
 
-/* the marker column zunder draws in front of every row */
-.marker { color: @ghost; margin-right: 8px; }
+/* a faint group label inside a card: "Today", "This week" */
+.group { color: @faint; font-size: 9pt; margin: 2px 0 2px 0; }
+.group.gap { margin-top: 10px; }
+
+/* "1 due today" next to a heading */
+.chip {
+  font-size: 8.5pt;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background-color: alpha(@accent, 0.13);
+  color: @accent;
+}
+.chip.red { background-color: alpha(#f38ba8, 0.13); color: #f38ba8; }
+
+/* key ...... value */
+.kv { padding: 2px 0; font-size: 9.5pt; }
+.kv-key { color: @faint; }
+.kv-value { color: @fg; }
 
 /* ── frame: collapse button, resize corner, dragging ─── */
 button.chrome {
@@ -109,23 +124,21 @@ popover.hw-menu separator { margin: 5px 0; background: @ghost; min-height: 1px; 
 .pill-summary { color: @muted; }
 
 /* ── clock ───────────────────────────────────────────── */
-.clock-time { font-size: 36px; font-weight: 300; margin-bottom: -2px; }
+.clock-time { font-size: 34px; font-weight: 300; letter-spacing: -1px; }
 .clock-time.seconds { font-size: 26px; }
-.clock-time.mini { font-size: 19px; font-weight: 500; }
-.clock-time.large { font-size: 52px; font-weight: 250; }
-.clock-date { color: @muted; }
-.clock-bar { min-height: 3px; border-radius: 2px; background-color: @ghost; margin-top: 10px; }
-.clock-bar-fill { min-height: 3px; border-radius: 2px; background-color: @accent; }
+.clock-time.mini { font-size: 19px; font-weight: 500; letter-spacing: 0; }
+.clock-time.large { font-size: 44px; font-weight: 250; }
+.clock-date { color: @muted; font-size: 9.5pt; margin-top: 2px; }
 
 /* ── weather ─────────────────────────────────────────── */
-.weather-temp  { font-size: 36px; font-weight: 300; }
-.weather-temp.mini { font-size: 19px; font-weight: 500; }
-.weather-cond  { color: @fg; }
-.weather-range { color: @faint; }
+.weather-temp  { font-size: 34px; font-weight: 300; letter-spacing: -1px; }
+.weather-temp.mini { font-size: 19px; font-weight: 500; letter-spacing: 0; }
+.weather-cond  { color: @muted; font-size: 9.5pt; }
+.weather-range { color: @faint; font-size: 9.5pt; }
+.weather-range-inline { margin-bottom: 6px; }
 .weather image { color: @accent; }
-.weather-hours { margin-top: 6px; }
-.weather-hour  { color: @fg; }
-.weather-sep   { min-height: 1px; margin: 10px 0 6px 0; background-color: @ghost; }
+.weather-ticks { margin-top: 3px; }
+.weather-sep   { min-height: 1px; margin: 12px 0 6px 0; background-color: alpha(@fg, 0.06); }
 .weather-day   { min-height: 26px; }
 .weather-day-name { color: @muted; }
 .weather-track { min-height: 3px; border-radius: 2px; background-color: @ghost; }
@@ -134,19 +147,16 @@ popover.hw-menu separator { margin: 5px 0; background: @ghost; min-height: 1px; 
 /* ── calendar ────────────────────────────────────────── */
 .cal-today { min-width: 80px; }
 .cal-day { font-size: 40px; font-weight: 300; margin-top: -4px; }
-.cal-heading { color: @faint; font-weight: bold; font-size: 9pt; }
-.cal-heading.gap { margin-top: 6px; }
-.cal-event { border-radius: 4px; padding: 2px 6px 2px 0; }
-.cal-event:hover { background-color: @hover; }
-.cal-bar { border-radius: 1px; min-width: 2px; }
+.cal-bar { border-radius: 2px; min-width: 3px; }
 .cal-title { color: @fg; }
 
-.cal-header { margin-bottom: 4px; }
+/* clear of the collapse button that shows on hover in the corner */
+.cal-header { margin-bottom: 6px; margin-right: 14px; }
 button.cal-nav {
   min-width: 22px;
   min-height: 22px;
   padding: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   border: none;
   box-shadow: none;
   background: none;
@@ -155,8 +165,32 @@ button.cal-nav {
 button.cal-nav:hover { color: @accent; background: @hover; }
 button.cal-nav image { -gtk-icon-size: 12px; }
 button.cal-home image { -gtk-icon-size: 7px; }
-.cal-weekday { color: @faint; font-size: 9pt; margin-bottom: 2px; }
-.cal-cell { min-width: 30px; min-height: 28px; border-radius: 5px; }
+button.cal-mode { margin-left: 4px; }
+
+/* the week strip */
+.week-strip { margin-bottom: 8px; }
+.week-day { padding: 5px 0 3px 0; border-radius: 8px; }
+.week-day:hover { background-color: @hover; }
+.week-day.selected { background-color: @sel; }
+.week-day.today { background-color: @accent; }
+.week-name { color: @faint; font-size: 8.5pt; }
+.week-num { font-size: 13pt; font-weight: 500; }
+.week-day.weekend .week-num { color: @muted; }
+.week-day.today .week-name, .week-day.today .week-num { color: @bg; }
+.week-dot { min-width: 4px; min-height: 4px; border-radius: 2px; margin-top: 2px; background-color: @faint; }
+.week-day.today .week-dot { background-color: @bg; }
+
+/* a timeline row: 16:00 | Ship v0.3 ....... in 1h 6m */
+.slot { padding: 5px 0; border-top: 1px solid alpha(@fg, 0.05); }
+.slot:hover { background-color: @hover; }
+.slot-time { color: @faint; font-size: 9.5pt; }
+.slot-note { font-size: 9pt; }
+.slot.past .slot-title { color: @faint; }
+.slot.past .cal-bar { opacity: 0.4; }
+
+/* the month */
+.cal-weekday { color: @faint; font-size: 8.5pt; margin-bottom: 2px; }
+.cal-cell { min-width: 30px; min-height: 28px; border-radius: 7px; }
 .cal-num { margin-top: 3px; }
 .cal-cell.weekend .cal-num { color: @muted; }
 .cal-cell.other .cal-num { color: @ghost; }
@@ -167,15 +201,15 @@ button.cal-home image { -gtk-icon-size: 7px; }
 .cal-dots { min-height: 4px; }
 .cal-dot { min-width: 4px; min-height: 4px; border-radius: 2px; }
 .cal-cell.today .cal-dot { background-color: @bg; }
-.cal-day-title { margin-top: 6px; padding-top: 6px; border-top: 1px solid @ghost; }
+.cal-day-title { margin-top: 6px; padding-top: 6px; border-top: 1px solid alpha(@fg, 0.06); color: @faint; font-size: 9pt; }
 .cal-list { margin-top: 4px; }
 .cal-empty { padding: 2px 0; }
 
 /* ── reminders ───────────────────────────────────────── */
-.rem-count { color: @faint; }
-.rem-list { margin-top: 2px; }
-.rem-row { padding: 4px 0; transition: opacity 300ms ease; }
+.rem-list { margin-top: 0; }
+.rem-row { padding: 5px 0; transition: opacity 300ms ease; }
 .rem-row.leaving { opacity: 0.35; }
+.rem-due { font-size: 9pt; }
 .rem-title.small-row { padding: 2px 0; }
 .more { margin-top: 6px; color: @faint; }
 
@@ -183,33 +217,36 @@ button.rem-tick {
   min-width: 14px;
   min-height: 14px;
   padding: 0;
-  margin-top: 2px;
-  border-radius: 4px;
+  border-radius: 999px;
   background: none;
   box-shadow: none;
-  border: 1px solid @faint;
+  border: 1.5px solid @faint;
   transition: all 150ms ease;
 }
+button.rem-tick.orange { border-color: #fab387; }
+button.rem-tick.red { border-color: #f38ba8; }
 button.rem-tick:hover { border-color: @accent; }
 button.rem-tick.done { background-color: @green; border-color: @green; }
 
 entry.rem-entry {
   margin-top: 8px;
-  min-height: 28px;
-  border-radius: 6px;
-  border: 1px solid @ghost;
+  min-height: 30px;
+  border-radius: 0;
+  border: none;
+  border-top: 1px solid alpha(@fg, 0.06);
   box-shadow: none;
-  background: @hover;
+  background: none;
   color: @fg;
   caret-color: @accent;
+  padding-left: 0;
 }
-entry.rem-entry:focus-within { border-color: @accent; }
+entry.rem-entry:focus-within { border-top-color: @accent; }
 entry.rem-entry > text > placeholder { color: @faint; }
 entry.rem-entry image { color: @faint; }
 
 /* ── media ───────────────────────────────────────────── */
-.media-art { border-radius: 6px; background-color: @hover; }
-.media-title { font-weight: bold; }
+.media-art { border-radius: 8px; background-color: @hover; }
+.media-title { font-weight: 600; }
 progressbar.media-progress { margin-top: 12px; }
 progressbar.media-progress trough { min-height: 3px; border-radius: 2px; border: none; background-color: @ghost; }
 progressbar.media-progress progress { min-height: 3px; border-radius: 2px; border: none; background-color: @accent; }
@@ -230,16 +267,13 @@ button.media-play image { -gtk-icon-size: 20px; }
 button.media-btn:hover { background-color: @hover; color: @accent; }
 
 /* ── pulse ───────────────────────────────────────────── */
-.pulse-rings { margin: 10px 0 6px 0; }
-.pulse-value { font-weight: bold; }
-.pulse-value.tiny-value { font-size: 9.5pt; }
-.pulse-value.big-value { font-size: 16pt; }
+.pulse-name { color: @faint; font-size: 9pt; }
+.pulse-value { font-size: 17pt; font-weight: 400; }
+.pulse-value.tiny-value { font-size: 9.5pt; font-weight: 600; }
+.pulse .bars { color: @fg; }
 .pulse-side { margin-top: 6px; }
-.pulse-stats { margin-top: 4px; }
-.pulse-why { margin-top: 2px; color: @muted; }
+.pulse-why { margin-top: 6px; color: @muted; }
 .pulse-facts { margin: 4px 0; }
-.pulse-fact { padding: 6px 10px; border-radius: 6px; border: 1px solid @ghost; }
-.pulse-fact-value { font-weight: bold; margin-top: 2px; }
 
 /* plain GTK bits that would otherwise pick up the system theme */
 .hyprwidgets tooltip { border-radius: 6px; }

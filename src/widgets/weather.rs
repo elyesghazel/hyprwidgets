@@ -1,3 +1,6 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use chrono::{Datelike, Local};
 use gtk4 as gtk;
 use gtk4::prelude::*;
@@ -11,11 +14,7 @@ pub struct Weather {
 }
 
 pub fn new(ctx: &Ctx) -> Option<Box<dyn Widget>> {
-    let data = Shared::new();
-    let (tx, rx) = async_channel::unbounded();
-    weather::watch(ctx.cfg.weather.clone(), tx);
-    data.feed(rx);
-    Some(Box::new(Weather { data }))
+    Some(Box::new(Weather { data: weather::shared(&ctx.cfg.weather) }))
 }
 
 impl Widget for Weather {
@@ -51,26 +50,88 @@ fn icon(px: i32) -> gtk::Image {
     i
 }
 
+/// The temperature over the next hours as a line, with a faint baseline and a tick at "now".
+fn curve(temps: Rc<RefCell<Vec<f64>>>, height: i32) -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::new();
+    area.add_css_class("weather-curve");
+    area.set_content_height(height);
+    area.set_hexpand(true);
+    area.set_draw_func(move |a, cr, w, h| {
+        let t = temps.borrow();
+        if t.len() < 2 {
+            return;
+        }
+        let (w, h) = (w as f64, h as f64);
+        let (lo, hi) = t.iter().fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+        let span = (hi - lo).max(3.0);
+        let pad = 4.0;
+        let y = |v: f64| pad + (1.0 - (v - lo) / span) * (h - 2.0 * pad - 6.0);
+        let x = |i: usize| i as f64 / (t.len() - 1) as f64 * (w - 2.0) + 1.0;
+        let c = a.color();
+        // dashed baseline
+        cr.set_source_rgba(c.red() as f64, c.green() as f64, c.blue() as f64, 0.22);
+        cr.set_line_width(1.0);
+        cr.set_dash(&[2.0, 3.0], 0.0);
+        cr.move_to(0.0, h - 1.5);
+        cr.line_to(w, h - 1.5);
+        let _ = cr.stroke();
+        cr.set_dash(&[], 0.0);
+        // the line, in the accent color the widget carries
+        let acc = super::accent_of(a);
+        cr.set_source_rgb(acc.0, acc.1, acc.2);
+        cr.set_line_width(1.8);
+        cr.set_line_join(gtk::cairo::LineJoin::Round);
+        cr.move_to(x(0), y(t[0]));
+        for (i, v) in t.iter().enumerate().skip(1) {
+            cr.line_to(x(i), y(*v));
+        }
+        let _ = cr.stroke();
+        cr.arc(x(0), y(t[0]), 2.6, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+    });
+    area
+}
+
+/// "rain 17h", "snow 21h" for the first wet hour ahead, else the hour in the middle.
+fn wet_label(hours: &[weather::Hour]) -> String {
+    match hours.iter().skip(1).find(|h| weather::wet(h.code)) {
+        Some(h) => format!("{} {}h", if (71..=77).contains(&h.code) || matches!(h.code, 85 | 86) { "snow" } else { "rain" }, h.hour),
+        None => hours.get(hours.len() / 2).map(|h| format!("{}h", h.hour)).unwrap_or_default(),
+    }
+}
+
 fn build(ctx: &Ctx, data: &Shared<weather::Weather>, size: Size) -> gtk::Widget {
     let c = card("weather", size);
     let loc = ctx.cfg.weather.location.clone();
     super::on_click(&c, move || open_url(&format!("https://www.windy.com/?{}", loc.replace(' ', "+"))));
 
-    // the current conditions, laid out for the size
-    let place = label("", "weather-place");
+    let place = label("", "");
     let temp = big("", "weather-temp");
-    let now_icon = icon(18);
-    now_icon.set_halign(gtk::Align::Start);
+    let now_icon = icon(16);
+    now_icon.add_css_class("accent");
     let cond = label("", "weather-cond");
     let range = label("", "weather-range dim");
-    let soon = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    soon.set_homogeneous(true);
-    let hours = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    hours.set_homogeneous(true);
-    hours.add_css_class("weather-hours");
+    super::fixed(&range);
+    let temps: Rc<RefCell<Vec<f64>>> = Rc::default();
+    let line = curve(temps.clone(), if size == Size::Small { 40 } else { 46 });
+    line.add_css_class("accent");
+    let ticks = gtk::CenterBox::new();
+    ticks.add_css_class("weather-ticks");
+    let (t0, t1, t2) = (label("now", "tiny dim"), label("", "tiny dim"), label("", "tiny dim"));
+    for l in [&t0, &t1, &t2] {
+        super::fixed(l);
+    }
+    ticks.set_start_widget(Some(&t0));
+    ticks.set_center_widget(Some(&t1));
+    ticks.set_end_widget(Some(&t2));
     let days = gtk::Box::new(gtk::Orientation::Vertical, 2);
     days.add_css_class("weather-days");
 
+    let header = || {
+        let h = super::head(&place, None);
+        h.append(&now_icon);
+        h
+    };
     match size {
         Size::Mini => {
             now_icon.set_pixel_size(20);
@@ -81,42 +142,40 @@ fn build(ctx: &Ctx, data: &Shared<weather::Weather>, size: Size) -> gtk::Widget 
             c.append(&now_icon);
             c.append(&temp);
         }
-        // place and today's range, now, and the next three hours on one line
+        // place and icon, now with today's range, the next twelve hours as a curve
         Size::Small => {
-            c.append(&super::head(&place, Some(&range)));
-            let now_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            now_row.append(&now_icon);
-            cond.set_hexpand(true);
-            now_row.append(&cond);
+            c.append(&header());
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            range.set_valign(gtk::Align::End);
+            range.add_css_class("weather-range-inline");
+            row.append(&temp);
+            row.append(&range);
+            c.append(&row);
             let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
             spacer.set_vexpand(true);
-            for w in [temp.upcast_ref::<gtk::Widget>(), now_row.upcast_ref(), spacer.upcast_ref(), soon.upcast_ref()] {
-                c.append(w);
-            }
+            c.append(&spacer);
+            c.append(&line);
+            c.append(&ticks);
         }
+        // Medium: now and the condition, the curve beside it. Large: plus five days.
         Size::Medium | Size::Large => {
-            c.append(&super::head(&place, None));
-            let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            let left = gtk::Box::new(gtk::Orientation::Vertical, 0);
-            left.set_hexpand(true);
+            c.append(&header());
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 18);
+            let left = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            left.set_size_request(120, -1);
             left.append(&temp);
-            let right = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            right.set_valign(gtk::Align::Start);
-            now_icon.set_halign(gtk::Align::End);
-            for l in [&cond, &range] {
-                l.set_xalign(1.0);
-                l.set_ellipsize(gtk4::pango::EllipsizeMode::None);
-                l.set_max_width_chars(-1);
-            }
-            right.append(&now_icon);
-            right.append(&cond);
-            right.append(&range);
-            top.append(&left);
-            top.append(&right);
-            c.append(&top);
-            hours.set_vexpand(size == Size::Medium);
-            hours.set_valign(gtk::Align::End);
-            c.append(&hours);
+            left.append(&cond);
+            left.append(&range);
+            let right = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            right.set_hexpand(true);
+            right.set_valign(gtk::Align::End);
+            right.append(&line);
+            right.append(&ticks);
+            row.append(&left);
+            row.append(&right);
+            row.set_vexpand(size == Size::Medium);
+            row.set_valign(gtk::Align::Center);
+            c.append(&row);
             if size == Size::Large {
                 let sep = gtk::Box::new(gtk::Orientation::Horizontal, 0);
                 sep.add_css_class("weather-sep");
@@ -144,29 +203,11 @@ fn build(ctx: &Ctx, data: &Shared<weather::Weather>, size: Size) -> gtk::Widget 
         temp.set_text(&format!("{:.0}°", w.temp));
         now_icon.set_icon_name(Some(name));
         cond.set_text(text);
-        range.set_text(&format!("\u{2191}{:.0}° \u{2193}{:.0}°", w.high, w.low));
-        clear(&soon);
-        for h in w.hours.iter().skip(1).take(3) {
-            let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
-            col.append(&big(&h.hour, "tiny dim"));
-            col.append(&big(&format!("{:.0}°", h.temp), "small"));
-            soon.append(&col);
-        }
-
-        clear(&hours);
-        for (i, h) in w.hours.iter().take(6).enumerate() {
-            let col = gtk::Box::new(gtk::Orientation::Vertical, 4);
-            let t = big(if i == 0 { "Now" } else { &h.hour }, "tiny dim");
-            t.set_xalign(0.5);
-            let ic = icon(18);
-            ic.set_icon_name(Some(describe(h.code, h.is_day).0));
-            let v = big(&format!("{:.0}°", h.temp), "weather-hour");
-            v.set_xalign(0.5);
-            col.append(&t);
-            col.append(&ic);
-            col.append(&v);
-            hours.append(&col);
-        }
+        range.set_text(&format!("\u{2191}{:.0} \u{2193}{:.0}", w.high, w.low));
+        *temps.borrow_mut() = w.hours.iter().map(|h| h.temp).collect();
+        line.queue_draw();
+        t1.set_text(&wet_label(&w.hours));
+        t2.set_text(&w.hours.last().map(|h| format!("{}h", h.hour)).unwrap_or_default());
 
         clear(&days);
         let today = Local::now().date_naive();

@@ -1,6 +1,6 @@
-//! Recovery, sleep and strain as three rings, the way Pulse shows them, plus the numbers behind.
+//! Recovery, sleep and strain with their last seven days as bars, plus the numbers behind them.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
 use std::rc::Rc;
 
@@ -50,7 +50,6 @@ impl Widget for Pulse {
 const GREEN: (f64, f64, f64) = (0.65, 0.89, 0.63);
 const YELLOW: (f64, f64, f64) = (0.98, 0.89, 0.69);
 const RED: (f64, f64, f64) = (0.95, 0.55, 0.66);
-const SLEEP: (f64, f64, f64) = (0.71, 0.75, 1.0);
 const STRAIN: (f64, f64, f64) = (0.98, 0.70, 0.53);
 
 /// "7h34" from minutes.
@@ -143,93 +142,107 @@ fn driver(label: &str) -> &str {
     }
 }
 
-/// Mini: the recovery ring. Small: recovery big, sleep and strain under it. Medium: the three
-/// rings. Large: the rings, the numbers behind them and what moved recovery.
+/// One score as a column: name, today's value in its color, the last days as bars.
+struct Column {
+    root: gtk::Box,
+    value: gtk::Label,
+    bars: gtk::DrawingArea,
+    data: Rc<RefCell<Vec<Option<f64>>>>,
+}
+
+fn column(name: &str, color: Option<(f64, f64, f64)>, class: &str, bar_px: i32) -> Column {
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    root.set_hexpand(true);
+    root.append(&label(name, "pulse-name"));
+    let value = label("–", &format!("pulse-value {class}"));
+    super::fixed(&value);
+    value.set_halign(gtk::Align::Start);
+    root.append(&value);
+    let data: Rc<RefCell<Vec<Option<f64>>>> = Rc::default();
+    let bars = super::bars(data.clone(), color, bar_px);
+    bars.set_margin_top(6);
+    root.append(&bars);
+    Column { root, value, bars, data }
+}
+
+impl Column {
+    fn set(&self, value: &str, bars: Vec<Option<f64>>) {
+        self.value.set_text(value);
+        *self.data.borrow_mut() = bars;
+        self.bars.queue_draw();
+    }
+}
+
+/// Mini: the recovery ring. Small: recovery and its week, sleep and strain under it. Medium:
+/// recovery, sleep and strain with their last seven days. Large: plus the numbers behind them and
+/// what moved recovery.
 fn build(ctx: &Ctx, data: &Shared<Scores>, size: Size) -> gtk::Widget {
     let c = card("pulse", size);
-    let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    header.add_css_class("head");
-    let title = label("Pulse", "head-title");
-    title.set_max_width_chars(-1);
-    let when = label("", "small dim");
-    when.set_xalign(1.0);
-    when.set_ellipsize(gtk4::pango::EllipsizeMode::None);
-    when.set_max_width_chars(-1);
-    header.append(&title);
-    header.append(&super::rule());
-    header.append(&when);
+    let title = label("Pulse", "");
+    let when = label("", "");
+    let header = super::head(&title, Some(&when));
 
-    let px = match size {
-        Size::Mini => 54,
-        Size::Small => 88,
-        Size::Medium => 68,
-        Size::Large => 84,
+    let bar_px = match size {
+        Size::Small => 40,
+        Size::Medium => 52,
+        _ => 96,
     };
-    let named = matches!(size, Size::Medium | Size::Large);
-    let recovery = ring(if named { "recovery" } else { "" }, GREEN, px);
-    let sleep = ring(if named { "sleep" } else { "" }, SLEEP, px);
-    let strain = ring(if named { "strain" } else { "" }, STRAIN, px);
-    let rings = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    rings.add_css_class("pulse-rings");
-    rings.set_homogeneous(true);
-    rings.set_vexpand(true);
-    rings.set_valign(gtk::Align::Center);
+    let recovery = column("Recovery", Some(GREEN), "good", bar_px);
+    let sleep = column("Sleep", None, "", bar_px);
+    let strain = column("Strain", Some(STRAIN), "orange", bar_px);
+    let mini = ring("", GREEN, 54);
+    let cols = gtk::Box::new(gtk::Orientation::Horizontal, 18);
+    cols.add_css_class("pulse-cols");
+    cols.set_homogeneous(true);
+    cols.set_vexpand(true);
+    cols.set_valign(gtk::Align::Center);
 
-    let stats = label("", "small dim pulse-stats");
-    stats.set_xalign(0.5);
     let why = label("", "small pulse-why");
-    why.set_xalign(0.5);
-    let side = label("", "small pulse-side");
-    side.set_xalign(0.5);
-    // Large: the numbers behind the rings, two by two
-    let facts = gtk::Grid::new();
+    let side = label("", "small dim pulse-side");
+    // Large: the numbers behind the scores, as rows
+    let facts = gtk::Box::new(gtk::Orientation::Vertical, 0);
     facts.add_css_class("pulse-facts");
-    facts.set_column_homogeneous(true);
-    facts.set_row_spacing(10);
-    facts.set_column_spacing(12);
-    facts.set_vexpand(true);
-    facts.set_valign(gtk::Align::Center);
-    let fact = |i: i32, name: &str| {
-        let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        b.add_css_class("pulse-fact");
-        b.append(&label(name, "eyebrow dim"));
-        let v = label("–", "pulse-fact-value");
-        b.append(&v);
-        facts.attach(&b, i % 2, i / 2, 1, 1);
+    let fact = |name: &str| {
+        let (row, v) = super::kv(name);
+        facts.append(&row);
         v
     };
-    let f_rhr = fact(0, "RESTING HR");
-    let f_hrv = fact(1, "HRV");
-    let f_energy = fact(2, "ENERGY");
-    let f_debt = fact(3, "SLEEP DEBT");
+    let f_rhr = fact("Resting HR");
+    let f_hrv = fact("HRV");
+    let f_energy = fact("Energy");
+    let f_debt = fact("Sleep debt");
 
     match size {
         Size::Mini => {
-            recovery.value.add_css_class("tiny-value");
-            c.append(&recovery.root);
-            recovery.root.set_vexpand(true);
-            recovery.root.set_valign(gtk::Align::Center);
+            mini.value.add_css_class("tiny-value");
+            c.append(&mini.root);
+            mini.root.set_vexpand(true);
+            mini.root.set_valign(gtk::Align::Center);
         }
         Size::Small => {
-            recovery.value.add_css_class("big-value");
-            c.append(&recovery.root);
+            c.append(&header);
             recovery.root.set_vexpand(true);
+            recovery.root.set_valign(gtk::Align::Center);
+            c.append(&recovery.root);
             c.append(&side);
         }
         Size::Medium => {
-            for r in [&recovery, &sleep, &strain] {
-                rings.append(&r.root);
+            c.append(&header);
+            for col in [&recovery, &sleep, &strain] {
+                cols.append(&col.root);
             }
-            c.append(&rings);
-            c.append(&stats);
+            c.append(&cols);
         }
         Size::Large => {
             c.append(&header);
-            for r in [&recovery, &sleep, &strain] {
-                rings.append(&r.root);
+            for col in [&recovery, &sleep, &strain] {
+                cols.append(&col.root);
             }
-            rings.set_vexpand(false);
-            c.append(&rings);
+            cols.set_vexpand(false);
+            c.append(&cols);
+            let spacer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            spacer.set_vexpand(true);
+            c.append(&spacer);
             c.append(&facts);
             c.append(&why);
         }
@@ -243,60 +256,38 @@ fn build(ctx: &Ctx, data: &Shared<Scores>, size: Size) -> gtk::Widget {
     data.bind(&c, move |_, s| {
         if let Some(e) = &s.error
             && s.recovery.is_none()
+            && s.history.is_empty()
         {
             when.set_text("");
-            stats.set_text(e);
             side.set_text(e);
-            why.set_text("");
-            for r in [&recovery, &sleep, &strain] {
-                r.set(0.0, "–", "");
+            why.set_text(e);
+            for col in [&recovery, &sleep, &strain] {
+                col.set("–", Vec::new());
             }
+            mini.set(0.0, "–", "");
             return;
         }
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-        when.set_text(if s.day == today || s.day.is_empty() { "Today" } else { &s.day });
+        when.set_text(&if !s.history.is_empty() {
+            format!("{} days", s.history.len())
+        } else if s.day == today || s.day.is_empty() {
+            "Today".into()
+        } else {
+            s.day.clone()
+        });
 
         let color = match s.band.as_deref() {
             Some("red") => RED,
             Some("yellow") => YELLOW,
             _ => GREEN,
         };
-        recovery.color.set(color);
-        match s.recovery {
-            Some(r) => recovery.set(r / 100.0, &format!("{r:.0}%"), &format!("HRV {}", s.hrv.map_or("–".into(), |v| format!("{v:.0}")))),
-            None => recovery.set(0.0, "–", "Not scored yet"),
-        }
-        match (s.sleep_min, s.sleep_perf) {
-            (Some(m), perf) => sleep.set(
-                perf.unwrap_or(0.0) / 100.0,
-                &hm(m),
-                &perf.map_or(String::new(), |p| format!("{p:.0}% of need")),
-            ),
-            _ => sleep.set(0.0, "–", ""),
-        }
-        match s.strain {
-            Some(v) => strain.set(
-                v / 21.0,
-                &format!("{v:.1}"),
-                &match (s.strain_low, s.strain_high) {
-                    (Some(l), Some(h)) => format!("Target {l:.0}–{h:.0}"),
-                    _ => String::new(),
-                },
-            ),
-            None => strain.set(0.0, "–", ""),
-        }
+        mini.color.set(color);
+        mini.set(s.recovery.unwrap_or(0.0) / 100.0, &s.recovery.map_or("–".into(), |r| format!("{r:.0}")), "");
+        let max_sleep = s.history.iter().filter_map(|d| d.sleep_min).fold(540.0_f64, f64::max);
+        recovery.set(&s.recovery.map_or("–".into(), |r| format!("{r:.0}")), s.history.iter().map(|d| d.recovery.map(|v| v / 100.0)).collect());
+        sleep.set(&s.sleep_min.map_or("–".into(), hm), s.history.iter().map(|d| d.sleep_min.map(|v| v / max_sleep)).collect());
+        strain.set(&s.strain.map_or("–".into(), |v| format!("{v:.1}")), s.history.iter().map(|d| d.strain.map(|v| v / 21.0)).collect());
 
-        let mut parts = Vec::new();
-        if let Some(r) = s.rhr {
-            parts.push(format!("RHR {r:.0}"));
-        }
-        if let Some(e) = s.energy {
-            parts.push(format!("Energy {e:.0}%"));
-        }
-        if let Some(d) = s.debt_min.filter(|d| *d >= 15.0) {
-            parts.push(format!("Sleep debt {}", hm(d)));
-        }
-        stats.set_text(&parts.join("  ·  "));
         let or_dash = |v: Option<String>| v.unwrap_or_else(|| "–".into());
         f_rhr.set_text(&or_dash(s.rhr.map(|v| format!("{v:.0} bpm"))));
         f_hrv.set_text(&or_dash(s.hrv.map(|v| format!("{v:.0} ms"))));
@@ -308,6 +299,9 @@ fn build(ctx: &Ctx, data: &Shared<Scores>, size: Size) -> gtk::Widget {
         }
         if let Some(v) = s.strain {
             small.push(format!("Strain {v:.1}"));
+        }
+        if small.is_empty() && s.recovery.is_none() {
+            small.push("Not scored yet".into());
         }
         side.set_text(&small.join(" · "));
 

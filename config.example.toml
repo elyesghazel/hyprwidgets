@@ -10,7 +10,7 @@ widgets = ["clock", "weather", "calendar", "reminders", "media"]
 # ~/.local/state/hyprwidgets/layout.json (delete it to start over).
 position = "top-left"   # top-left, top-right, bottom-left, bottom-right
 margin = 40             # pixels from the screen edge
-theme = "zunder"        # zunder = follow zunder's theme; or graphite, catppuccin-mocha, tokyo-night, nord, ...
+theme = "zunder"        # zunder = follow zunder's theme; or ember, graphite, catppuccin-mocha, tokyo-night, nord, ...
 opacity = 0.9           # 0 = clear, 1 = solid
 accent = ""             # e.g. "#b4befe"; empty = the theme's
 show = "empty"          # empty = only on workspaces without windows, always = keep them up

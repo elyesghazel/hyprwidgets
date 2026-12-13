@@ -18,6 +18,9 @@ pub struct Weather {
     pub hours: Vec<Hour>,
     /// Today and the next days.
     pub days: Vec<Day>,
+    /// Today's sunrise and sunset, "07:58".
+    pub sunrise: String,
+    pub sunset: String,
     pub error: Option<String>,
 }
 
@@ -27,7 +30,6 @@ pub struct Hour {
     pub hour: String,
     pub temp: f64,
     pub code: i64,
-    pub is_day: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -62,7 +64,6 @@ struct Hourly {
     time: Vec<String>,
     temperature_2m: Vec<f64>,
     weather_code: Vec<i64>,
-    is_day: Vec<i64>,
 }
 
 #[derive(Deserialize)]
@@ -78,6 +79,10 @@ struct Daily {
     weather_code: Vec<i64>,
     temperature_2m_max: Vec<f64>,
     temperature_2m_min: Vec<f64>,
+    #[serde(default)]
+    sunrise: Vec<String>,
+    #[serde(default)]
+    sunset: Vec<String>,
 }
 
 pub fn watch(cfg: Cfg, tx: async_channel::Sender<Weather>) {
@@ -124,16 +129,15 @@ fn fetch(cfg: &Cfg, place: &str, lat: f64, lon: f64) -> Result<Weather, String> 
     let unit = if cfg.fahrenheit { "&temperature_unit=fahrenheit" } else { "" };
     let f: Forecast = get(&format!(
         "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,weather_code,is_day\
-         &hourly=temperature_2m,weather_code,is_day&forecast_hours=7\
-         &daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=6{unit}"
+         &hourly=temperature_2m,weather_code&forecast_hours=13\
+         &daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=6{unit}"
     ))?;
     let h = &f.hourly;
-    let hours = (0..h.time.len().min(h.temperature_2m.len()).min(h.weather_code.len()).min(h.is_day.len()))
+    let hours = (0..h.time.len().min(h.temperature_2m.len()).min(h.weather_code.len()))
         .map(|i| Hour {
             hour: h.time[i].get(11..13).unwrap_or("").to_string(),
             temp: h.temperature_2m[i],
             code: h.weather_code[i],
-            is_day: h.is_day[i] == 1,
         })
         .collect();
     let d = &f.daily;
@@ -156,7 +160,37 @@ fn fetch(cfg: &Cfg, place: &str, lat: f64, lon: f64) -> Result<Weather, String> 
         low: f.daily.temperature_2m_min.first().copied().unwrap_or(0.0),
         hours,
         days,
+        sunrise: hhmm(f.daily.sunrise.first()),
+        sunset: hhmm(f.daily.sunset.first()),
         error: None,
+    })
+}
+
+/// "07:58" from "2026-12-13T07:58".
+fn hhmm(t: Option<&String>) -> String {
+    t.and_then(|t| t.get(11..16)).unwrap_or("").to_string()
+}
+
+/// Rain, drizzle, snow or a storm.
+pub fn wet(code: i64) -> bool {
+    matches!(code, 51..=67 | 71..=77 | 80..=86 | 95..=99)
+}
+
+thread_local! {
+    static SHARED: std::cell::OnceCell<crate::shared::Shared<Weather>> = const { std::cell::OnceCell::new() };
+}
+
+/// The weather, fetched once for every widget that shows it (the weather card and the clock).
+pub fn shared(cfg: &Cfg) -> crate::shared::Shared<Weather> {
+    SHARED.with(|s| {
+        s.get_or_init(|| {
+            let data = crate::shared::Shared::new();
+            let (tx, rx) = async_channel::unbounded();
+            watch(cfg.clone(), tx);
+            data.feed(rx);
+            data
+        })
+        .clone()
     })
 }
 

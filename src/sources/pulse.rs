@@ -32,7 +32,18 @@ pub struct Scores {
     pub energy: Option<f64>,
     pub drag: Option<Driver>,
     pub help: Option<Driver>,
+    /// The last days, oldest first, today last. Optional: drawn as bars when it's there.
+    pub history: Vec<Day>,
     pub error: Option<String>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Day {
+    pub day: String,
+    pub recovery: Option<f64>,
+    pub sleep_min: Option<f64>,
+    pub strain: Option<f64>,
 }
 
 #[derive(Clone, Default, Deserialize)]

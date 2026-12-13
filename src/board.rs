@@ -144,7 +144,10 @@ impl Board {
         let grid = self.grid();
         let mut out: BTreeMap<String, Item> = BTreeMap::new();
         let mut pending = Vec::new();
-        for (name, w) in self.widgets.iter() {
+        // cards hidden for now (media while nothing plays) come last and give way to the rest
+        let mut order: Vec<_> = self.widgets.iter().collect();
+        order.sort_by_key(|(n, _)| self.hidden(n));
+        for (name, w) in order {
             match saved.get(name) {
                 Some(it) if w.sizes().contains(&it.size) => {
                     let others: Vec<Item> = out.values().copied().collect();
@@ -166,6 +169,16 @@ impl Board {
             out.insert(name.clone(), grid.auto_place(w.sizes()[0], &self.ctx.cfg.position, &others));
         }
         out
+    }
+
+    /// A card that has hidden itself. It keeps a spot, but others may take it.
+    fn hidden(&self, name: &str) -> bool {
+        self.cards.borrow().get(name).is_some_and(|(f, _)| !f.root.is_visible())
+    }
+
+    /// Every card's spot except `name`'s and the hidden ones: what a move must not overlap.
+    fn blocking(&self, name: &str) -> Vec<Item> {
+        self.items().into_iter().filter(|(n, _)| n != name && !self.hidden(n)).map(|(_, i)| i).collect()
     }
 
     fn widget(&self, name: &str) -> &dyn Widget {
@@ -301,7 +314,7 @@ impl Board {
                     b.ghost.set_visible(true);
                 }
                 let grid = b.grid();
-                let others: Vec<Item> = b.items().into_iter().filter(|(n, _)| *n != gs.name).map(|(_, i)| i).collect();
+                let others = b.blocking(&gs.name);
                 let want = if gs.resize {
                     let (w0, h0) = gs.item.size.px();
                     let (cw, ch) = (((w0 as f64 + dx + GAP as f64) / PITCH as f64), ((h0 as f64 + dy + GAP as f64) / PITCH as f64));
@@ -375,14 +388,25 @@ impl Board {
     }
 
     /// Saves `name` at `item`, along with where every other card is now, so nothing else moves.
+    /// A hidden card in the way moves to the closest free spot.
     fn commit(&self, name: &str, item: Item) {
         let mut items = self.items();
         items.remove(name);
-        let others: Vec<Item> = items.values().copied().collect();
+        let others = self.blocking(name);
         let grid = self.grid();
         // opening a collapsed card whose space was taken meanwhile: the closest spot that fits
         let Some(item) = (if grid.free(&item, &others) { Some(item) } else { grid.nearest_free(item, &others) }) else { return };
         items.insert(name.to_string(), item);
+        let hidden: Vec<String> = items.keys().filter(|n| self.hidden(n)).cloned().collect();
+        for h in hidden {
+            let it = items[&h];
+            let rest: Vec<Item> = items.iter().filter(|(n, _)| **n != h).map(|(_, i)| *i).collect();
+            if !grid.free(&it, &rest)
+                && let Some(spot) = grid.nearest_free(it, &rest)
+            {
+                items.insert(h, spot);
+            }
+        }
         self.ctx.edit_layout(|l| l.items = items);
     }
 
@@ -424,7 +448,7 @@ impl Board {
                 pop.popdown();
                 let Some(board) = board.upgrade() else { return };
                 let want = Item { size, collapsed: false, ..item };
-                let others: Vec<Item> = board.items().into_iter().filter(|(n, _)| *n != name).map(|(_, i)| i).collect();
+                let others = board.blocking(&name);
                 let grid = board.grid();
                 let spot = if grid.free(&want, &others) { Some(want) } else { grid.nearest_free(want, &others) };
                 let name = name.clone();

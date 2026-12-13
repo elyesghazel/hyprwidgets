@@ -58,7 +58,7 @@ fn pct(d: &Device) -> String {
     d.battery.map(|b| format!("{:.0}%", b * 100.0)).unwrap_or_else(|| "–".into())
 }
 
-/// "iPhone" from "Elyes's iPhone" or "iPhone von Elyes": the name without the owner.
+/// "iPhone" from "Anna's iPhone" or "iPhone von Anna": the name without the owner.
 fn short(d: &Device) -> String {
     let n = d.name.as_str();
     for sep in [" von ", " de ", " di "] {

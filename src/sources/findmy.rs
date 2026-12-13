@@ -122,7 +122,7 @@ fn device(r: Row) -> Device {
 }
 
 /// The devices named in the config, in that order, matched loosely ("iPhone" finds
-/// "Elyes's iPhone"). Empty config: all of them, phones first, devices without a battery last.
+/// "Anna's iPhone"). Empty config: all of them, phones first, devices without a battery last.
 fn pick(all: Vec<Device>, wanted: &[String]) -> Vec<Device> {
     if wanted.is_empty() {
         let mut all = all;

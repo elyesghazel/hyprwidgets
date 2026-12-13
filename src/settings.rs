@@ -526,6 +526,7 @@ const ABOUT: &[(&str, &str)] = &[
     ("calendar", "A month with your events (Calendars page)"),
     ("agenda", "The same events as a list"),
     ("reminders", "Apple Reminders: tick off, add new ones (needs pyicloud)"),
+    ("findmy", "Battery and last seen of your Apple devices (needs pyicloud)"),
     ("media", "What's playing, with controls"),
     ("pulse", "Health scores from a command (see the README)"),
 ];

@@ -17,6 +17,7 @@
 - **Calendar**: this week as a strip, the day you pick and the next one as a timeline ("free until 16:00", "in 1h 6m"). One button flips to a month you can page through. Double-click a day to open your calendar. Medium shows what's next, Small today's date and the next event. Reads any iCal feed (Google, iCloud, Outlook, Proton, Fastmail), recurring events included. (`agenda` is the same widget, starting at Medium.)
 - **Reminders**: Apple Reminders, grouped into overdue, today, this week and later. Tick them off, or add new ones right on the desktop.
 - **Now playing**: any MPRIS player (Spotify, Firefox, Chrome, mpv), with art, progress and controls
+- **Find My**: battery and last seen of your iPhone, Watch, Mac and AirPods, low ones in red, charging in green
 - **Pulse**: recovery, sleep and strain with the last seven days as bars, from a [Pulse](https://github.com/adityaongit/pulse) health dashboard, or anything that prints the same JSON
 
 Each monitor gets its own set. They fade out as soon as a window opens on that workspace and fade back in when it's empty again, so they never get in the way.
@@ -191,7 +192,17 @@ Apple doesn't offer a public Reminders API, so hyprwidgets goes through [pyiclou
 
 Tick the circle to complete a reminder, type in **New Reminder** and press Enter to add one (it goes to `list_id`, or your first list). Click the header to refresh. A listing takes a few seconds, so the last one is cached and shown right away on start.
 
-If the card says **iCloud timed out (keyring locked?)**: pyicloud is waiting for the keyring to unlock. Unlock it (GNOME Keyring or KWallet usually unlock with your login, but not with auto-login), or install a keyring that unlocks at login. Apple also ends the session every couple of months; run the login command again when that happens.
+If the card says **Keyring locked**: pyicloud needs the keyring for your password, and hyprwidgets waits instead of popping unlock dialogs. GNOME Keyring and KWallet usually unlock with your login, but not with auto-login. If it says **Signed out**: Apple ends the session every so often (Find My sooner than Reminders); run the login command again.
+
+**Find My** uses the same login. Add `"findmy"` to `widgets`; it shows every device, phones first, or the ones you list:
+
+```toml
+[findmy]
+devices = ["iPhone", "Watch", "AirPods"]   # part of the name is enough
+family = false                             # include Family Sharing devices
+```
+
+Only the battery and the time of the last location fix are read and cached, never where the device is. Click the heading to refresh, the rest to open icloud.com/find.
 
 ### 6. Now playing
 
@@ -234,7 +245,7 @@ For anything else, put CSS in `~/.config/hyprwidgets/style.css`. It loads on top
 .clock .head-title { color: @green; }
 ```
 
-Classes: `.card` plus `.clock`, `.weather`, `.calendar`, `.agenda`, `.reminders`, `.media`, `.pulse`, and `.mini` / `.small` / `.medium` / `.large`. A collapsed card is `.card.pill`. Headings are `.head` with `.head-title`, `.rule` and `.head-right`.
+Classes: `.card` plus `.clock`, `.weather`, `.calendar`, `.agenda`, `.reminders`, `.findmy`, `.media`, `.pulse`, and `.mini` / `.small` / `.medium` / `.large`. A collapsed card is `.card.pill`. Headings are `.head` with `.head-title` and `.head-right`.
 
 ## Writing a widget
 

@@ -1,12 +1,12 @@
-//! Apple Reminders through the pyicloud CLI. Apple has no public API, so this drives
-//! `icloud reminders ...` and caches the last listing so the widget fills instantly on start.
+//! Apple Reminders through the pyicloud CLI (see [`icloud`]). Caches the last listing so the
+//! widget fills instantly on start.
 
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local};
 use serde::Deserialize;
 
+use super::icloud::{self, LOCKED};
 use crate::config::{self, Reminders as Cfg};
 
 #[derive(Clone, Debug)]
@@ -118,7 +118,7 @@ pub fn watch(cfg: Cfg, tx: async_channel::Sender<State>) -> async_channel::Sende
     cmd_tx
 }
 
-fn recv_timeout(rx: &async_channel::Receiver<Cmd>, wait: Duration) -> Result<Option<Cmd>, ()> {
+pub fn recv_timeout<T>(rx: &async_channel::Receiver<T>, wait: Duration) -> Result<Option<T>, ()> {
     let end = Instant::now() + wait;
     loop {
         match rx.try_recv() {
@@ -166,63 +166,6 @@ fn lists(cfg: &Cfg) -> Result<Vec<(String, String)>, String> {
     Ok(lists.into_iter().map(|l| (l.id, l.title)).collect())
 }
 
-const LOCKED: &str = "Keyring locked, unlock it to load";
-
-/// Whether the default Secret Service keyring is locked. pyicloud keeps the Apple password there
-/// and, finding it locked, pops an unlock dialog and waits. False when there's no Secret Service.
-fn keyring_locked() -> bool {
-    Command::new("busctl")
-        .args(["--user", "--timeout=3", "get-property", "org.freedesktop.secrets", "/org/freedesktop/secrets/aliases/default"])
-        .args(["org.freedesktop.Secret.Collection", "Locked"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "b true")
-}
-
-/// One pyicloud call with JSON output and a hard timeout. Skipped while the keyring is locked,
-/// so no unlock dialogs pile up behind the widget.
 fn run(cfg: &Cfg, args: &[&str]) -> Result<String, String> {
-    let bin = config::expand(&cfg.icloud);
-    if !bin.exists() {
-        return Err("pyicloud not installed, see the setup guide".into());
-    }
-    if keyring_locked() {
-        return Err(LOCKED.into());
-    }
-    let session = config::expand(&cfg.session_dir);
-    let _ = std::fs::create_dir_all(session.join("pyicloud"));
-    let out_path = config::cache_dir().join(format!("icloud-{}.out", std::process::id()));
-    let err_path = config::cache_dir().join(format!("icloud-{}.err", std::process::id()));
-    let mut child = Command::new(bin)
-        .args(args)
-        .args(["--format", "json", "--log-level", "error"])
-        .env("TMPDIR", &session)
-        .stdin(Stdio::null())
-        .stdout(std::fs::File::create(&out_path).map_err(|e| e.to_string())?)
-        .stderr(std::fs::File::create(&err_path).map_err(|e| e.to_string())?)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let end = Instant::now() + Duration::from_secs(30);
-    let status = loop {
-        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
-            break s;
-        }
-        if Instant::now() >= end {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("iCloud timed out (keyring locked?)".into());
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    let out = std::fs::read_to_string(&out_path).unwrap_or_default();
-    let err = std::fs::read_to_string(&err_path).unwrap_or_default();
-    let _ = std::fs::remove_file(&out_path);
-    let _ = std::fs::remove_file(&err_path);
-    if status.success() && out.trim_start().starts_with(['[', '{']) {
-        Ok(out)
-    } else {
-        let msg = err.lines().chain(out.lines()).filter(|l| !l.trim().is_empty()).last().unwrap_or("iCloud failed");
-        Err(msg.chars().take(80).collect())
-    }
+    icloud::run(&cfg.icloud, &cfg.session_dir, args, Duration::from_secs(30))
 }

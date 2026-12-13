@@ -4,6 +4,7 @@
 
 pub mod calendar;
 pub mod clock;
+pub mod findmy;
 pub mod media;
 pub mod pulse;
 pub mod reminders;
@@ -61,6 +62,7 @@ pub const REGISTRY: &[(&str, Constructor)] = &[
     ("calendar", calendar::new),
     ("agenda", calendar::new_agenda),
     ("reminders", reminders::new),
+    ("findmy", findmy::new),
     ("media", media::new),
     ("pulse", pulse::new),
 ];
@@ -295,7 +297,7 @@ pub fn bars(values: Rc<std::cell::RefCell<Vec<Option<f64>>>>, color: Option<(f64
     area
 }
 
-fn rounded(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+pub(crate) fn rounded(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
     use std::f64::consts::{FRAC_PI_2, PI};
     cr.new_sub_path();
     cr.arc(x + w - r, y + r, r, -FRAC_PI_2, 0.0);

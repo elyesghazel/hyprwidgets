@@ -2,8 +2,8 @@
 # Every key is optional. Changes apply as soon as you save; `hyprwidgets settings` edits
 # this file for you.
 
-# The widgets to show. Also available: agenda (the calendar, starting as a list), pulse (health
-# scores, see [pulse]). Size and place them on the desktop: drag, drag the corner, right-click.
+# The widgets to show. Also available: agenda (the calendar, starting as a list), findmy (device
+# batteries, see [findmy]), pulse (health scores, see [pulse]). Size and place them on the desktop: drag, drag the corner, right-click.
 widgets = ["clock", "weather", "calendar", "reminders", "media"]
 
 # The corner new widgets fill from. Where you move them is remembered in
@@ -48,6 +48,15 @@ session_dir = "~/.local/state"      # where pyicloud keeps its login (set as $TM
 list_id = ""                        # one list only; empty = all, new ones go to the first list
 max_items = 6
 refresh = 5                         # minutes
+
+[findmy]
+# Battery and last seen of your Find My devices, through the same pyicloud login.
+icloud = "~/.local/bin/icloud"
+session_dir = "~/.local/state"
+devices = []                        # e.g. ["iPhone", "Watch"]; empty = all, phones first
+family = false                      # include Family Sharing devices
+refresh = 10                        # minutes
+open = "https://www.icloud.com/find"
 
 [media]
 hide_when_idle = true

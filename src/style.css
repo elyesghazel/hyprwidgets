@@ -277,3 +277,14 @@ button.media-btn:hover { background-color: @hover; color: @accent; }
 
 /* plain GTK bits that would otherwise pick up the system theme */
 .hyprwidgets tooltip { border-radius: 6px; }
+
+/* ── find my ─────────────────────────────────────────── */
+.fm-row { padding: 3px 0; font-size: 9.5pt; }
+.fm-icon { color: @faint; -gtk-icon-size: 14px; }
+.fm-seen { color: @faint; font-size: 8.5pt; }
+.fm-pct { color: @fg; }
+.fm-name { color: @fg; }
+.fm-ring-value { font-size: 12pt; }
+.fm-ring-value.tiny { font-size: 9.5pt; font-weight: 600; }
+.fm-top { margin-top: 2px; }
+.fm-ring-value.big { font-size: 16pt; }

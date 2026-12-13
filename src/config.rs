@@ -30,6 +30,7 @@ pub struct Config {
     pub weather: Weather,
     pub calendar: Calendar,
     pub reminders: Reminders,
+    pub findmy: FindMy,
     pub media: Media,
     pub pulse: Pulse,
 }
@@ -50,6 +51,7 @@ impl Default for Config {
             weather: Weather::default(),
             calendar: Calendar::default(),
             reminders: Reminders::default(),
+            findmy: FindMy::default(),
             media: Media::default(),
             pulse: Pulse::default(),
         }
@@ -147,6 +149,36 @@ impl Default for Reminders {
             list_id: String::new(),
             max_items: 6,
             refresh: 5,
+        }
+    }
+}
+
+#[derive(Deserialize, Clone, PartialEq)]
+#[serde(default)]
+pub struct FindMy {
+    /// The pyicloud CLI and its session, as for reminders.
+    pub icloud: String,
+    pub session_dir: String,
+    /// Device names in the order to show them; a part of the name is enough ("iPhone").
+    /// Empty: every device, phones first.
+    pub devices: Vec<String>,
+    /// Include Family Sharing devices.
+    pub family: bool,
+    /// Minutes between refreshes.
+    pub refresh: u64,
+    /// Opened on click.
+    pub open: String,
+}
+
+impl Default for FindMy {
+    fn default() -> Self {
+        FindMy {
+            icloud: "~/.local/bin/icloud".into(),
+            session_dir: "~/.local/state".into(),
+            devices: Vec::new(),
+            family: false,
+            refresh: 10,
+            open: "https://www.icloud.com/find".into(),
         }
     }
 }
